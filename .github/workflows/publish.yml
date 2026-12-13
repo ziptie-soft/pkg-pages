@@ -12,6 +12,11 @@
 # (docs/releasing.md#the-self-pin); edit them only through it. Every input of those actions that
 # the v2 defaults changed is passed explicitly, so this workflow behaves the same against the
 # actions it is pinned to now and against the ones of the release that follows.
+#
+# With pages-path and main-site-artifact-id, check also puts the caller's main site at the root
+# and the repositories under <pages-path>/ (assemble-site), and deploy deploys that. With the
+# default empty pages-path, the new steps are skipped, and the jobs, artifact names and deploy are
+# as before.
 name: Publish packages
 
 on:
@@ -204,14 +209,33 @@ on:
       extra-artifact-ids:
         description: >-
           Comma-separated IDs of artifacts of the calling run whose files are merged into the
-          site root before deploying (a badge, docs). They may not overwrite a site file.
+          site root before deploying (a badge, docs). They may not overwrite a site file. Not
+          with pages-path: put such files in the main site.
+        required: false
+        type: string
+        default: ''
+      pages-path:
+        description: >-
+          Sub-path of the Pages site the repositories are served under (packages,
+          downloads/linux), when the project's main site owns the root. Empty (the default): the
+          repositories are the whole site. It is appended to the default base-url and history
+          URL; an explicit base-url must end in /<pages-path>.
+        required: false
+        type: string
+        default: ''
+      main-site-artifact-id:
+        description: >-
+          With pages-path: the ID of an upload-pages-artifact artifact of the calling run, the
+          project's main site. It is put at the root, the repositories under <pages-path>/, and
+          output as pages-artifact-id. Required with pages-path and deploy true.
         required: false
         type: string
         default: ''
       artifact-prefix:
         description: >-
           Prefix of the names of the artifacts this workflow uploads (<prefix>-deb, -rpm, -keyring, -site,
-          -pages-<attempt>). Change it when one run calls publish.yml more than once.
+          -pages-<attempt>; with pages-path -site-<attempt> and -site-assembled-<attempt>). Change
+          it when one run calls publish.yml more than once.
         required: false
         type: string
         default: pkg-pages
@@ -245,8 +269,15 @@ on:
         description: Artifact ID of the <name>-keyring .deb; empty when the site is unsigned or keyring-package is false.
         value: ${{ jobs.prepare.outputs.keyring-id }}
       site-artifact-id:
-        description: Artifact ID of the Pages site (an upload-pages-artifact tarball).
+        description: >-
+          Artifact ID of the repositories site (an upload-pages-artifact tarball); with pages-path,
+          its URLs point under <pages-path>/.
         value: ${{ jobs.check.outputs.site-id }}
+      pages-artifact-id:
+        description: >-
+          Artifact ID of the assembled Pages site (the main site with the repositories under
+          <pages-path>/); empty without pages-path and main-site-artifact-id.
+        value: ${{ jobs.check.outputs.pages-id }}
       page-url:
         description: URL of the deployed site; empty when not deployed.
         value: ${{ jobs.deploy.outputs.page-url }}
@@ -280,6 +311,11 @@ jobs:
           PUBLIC_KEY: ${{ inputs.public-key }}
           TAG: ${{ inputs.tag }}
           HISTORY_FROM: ${{ inputs.history-from }}
+          PAGES_PATH: ${{ inputs.pages-path }}
+          MAIN_SITE_ID: ${{ inputs.main-site-artifact-id }}
+          EXTRA_IDS: ${{ inputs.extra-artifact-ids }}
+          DEPLOY: ${{ inputs.deploy }}
+          LC_ALL: C # ASCII ranges in the pages-path pattern
         run: |
           set -euo pipefail
           case "${PUBLIC_KEY}" in
@@ -309,6 +345,37 @@ jobs:
               exit 1
               ;;
           esac
+          # The raw values, before any $(...) could trim a trailing newline.
+          if [[ "${PAGES_PATH}${MAIN_SITE_ID}" == *$'\n'* ]]; then
+            echo "::error::pages-path and main-site-artifact-id must be single lines"
+            exit 1
+          fi
+          case "${MAIN_SITE_ID}" in
+            *[!0-9]*)
+              echo "::error::main-site-artifact-id must be an artifact ID (digits only), not '${MAIN_SITE_ID}'"
+              exit 1
+              ;;
+          esac
+          if [ -z "${PAGES_PATH}" ]; then
+            if [ -n "${MAIN_SITE_ID}" ]; then
+              echo "::error::main-site-artifact-id needs pages-path: the repositories go under it"
+              exit 1
+            fi
+          else
+            pp_re='^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*$'
+            if ! [[ "${PAGES_PATH}" =~ ${pp_re} ]]; then
+              echo "::error::pages-path must be relative segments of letters, digits and . _ - (not starting with . _ -), such as packages, not '${PAGES_PATH}'"
+              exit 1
+            fi
+            if [ -n "${EXTRA_IDS}" ]; then
+              echo "::error::extra-artifact-ids can't be used with pages-path: put those files in the main site"
+              exit 1
+            fi
+            if [ "${DEPLOY}" = true ] && [ -z "${MAIN_SITE_ID}" ]; then
+              echo "::error::pages-path with deploy true needs main-site-artifact-id: the deploy replaces the whole Pages site"
+              exit 1
+            fi
+          fi
 
       # Only the public key: none of the caller's code is present in this job.
       - name: Checkout the public key
@@ -492,6 +559,7 @@ jobs:
           dir: pkg-pages/history
           from: ${{ inputs.history-from }}
           url: ${{ inputs.history-url || inputs.base-url }}
+          pages-path: ${{ inputs.pages-path }}
           public-key: pkg-pages/public-key/repo.asc
           name: ${{ inputs.name }}
           map: pkg-pages/history.map
@@ -774,6 +842,7 @@ jobs:
           description: ${{ inputs.description }}
           homepage: ${{ inputs.homepage }}
           base-url: ${{ inputs.base-url }}
+          pages-path: ${{ inputs.pages-path }}
           footer: ${{ inputs.footer }}
           footer-version: 2.0.0 # pkg-pages self-pin
           packslip-project: ${{ inputs.packslip && format('github.com/{0}', github.repository) || '' }}
@@ -902,7 +971,9 @@ jobs:
           retention-days: ${{ inputs.retention-days }}
 
   # Puts the signatures on the site and checks the result the way a client will see it, against
-  # the committed pin. No secret exists in this job. It uploads the site as <prefix>-site.
+  # the committed pin. No secret exists in this job. It uploads the site as <prefix>-site. With
+  # pages-path it uploads it as <prefix>-site-<attempt> and, given a main site, assembles the
+  # Pages site from both (<prefix>-site-assembled-<attempt>).
   check:
     name: Check the repositories
     needs: [prepare, build, seal]
@@ -913,6 +984,7 @@ jobs:
     permissions: {}
     outputs:
       site-id: ${{ steps.check.outputs.artifact-id }}
+      pages-id: ${{ steps.assemble.outputs.artifact-id }}
     steps:
       - name: Fetch the public key
         if: ${{ needs.prepare.outputs.pin-id != '' }}
@@ -946,14 +1018,39 @@ jobs:
           component: ${{ inputs.component }}
           deb-architectures: ${{ inputs.deb-architectures }}
           upload: 'true'
-          artifact-name: ${{ inputs.artifact-prefix }}-site
+          # <prefix>-site without pages-path, as before; with it, one name per attempt, so a re-run
+          # doesn't collide with an earlier attempt's artifact.
+          artifact-name: ${{ inputs.pages-path != '' && format('{0}-site-{1}', inputs.artifact-prefix, github.run_attempt) || format('{0}-site', inputs.artifact-prefix) }}
           retention-days: ${{ inputs.retention-days }}
           runner-mode: docker
+
+      # The main site's upload-pages-artifact tarball, by ID: a single artifact.tar.
+      - name: Fetch the main site
+        if: ${{ inputs.pages-path != '' && inputs.main-site-artifact-id != '' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ inputs.main-site-artifact-id }}
+          path: pkg-pages/main-site
+
+      # The checked site from the workspace, not check-site's tarball, which drops .nojekyll. The
+      # main site may have nothing at <pages-path> (docs/actions.md#assemble-site).
+      - name: Assemble the Pages site
+        id: assemble
+        if: ${{ inputs.pages-path != '' && inputs.main-site-artifact-id != '' }}
+        uses: ziptie-soft/pkg-pages/assemble-site@c58904105183e914a966d61ec34c212edcba624d # v2.0.0 pkg-pages self-pin
+        with:
+          site: pkg-pages/site
+          main-site: pkg-pages/main-site
+          pages-path: ${{ inputs.pages-path }}
+          out: pkg-pages/pages
+          artifact-name: ${{ inputs.artifact-prefix }}-site-assembled-${{ github.run_attempt }}
+          retention-days: ${{ inputs.retention-days }}
 
   # The only job with pages: write and id-token: write. Skips the deploy on a re-run of an older
   # release, so the repositories never go back. A reusable workflow always lists its jobs, and
   # GitHub shows a skipped job's name unevaluated, so the fixed name says when it runs: with
-  # deploy: false (the caller deploys the site) it reads as intended, not as a failure.
+  # deploy: false (the caller deploys the site) it reads as intended, not as a failure. With
+  # pages-path it deploys the assembled site instead, and takes no extra artifacts.
   deploy:
     name: Deploy to GitHub Pages (if deploy is true)
     needs: check
@@ -998,14 +1095,14 @@ jobs:
           fi
 
       - name: Fetch the site
-        if: ${{ steps.newest.outputs.deploy == 'true' }}
+        if: ${{ steps.newest.outputs.deploy == 'true' && inputs.pages-path == '' }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           artifact-ids: ${{ needs.check.outputs.site-id }}
           path: ${{ runner.temp }}/site-artifact
 
       - name: Fetch the extra artifacts
-        if: ${{ steps.newest.outputs.deploy == 'true' && inputs.extra-artifact-ids != '' }}
+        if: ${{ steps.newest.outputs.deploy == 'true' && inputs.extra-artifact-ids != '' && inputs.pages-path == '' }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           artifact-ids: ${{ inputs.extra-artifact-ids }}
@@ -1013,7 +1110,7 @@ jobs:
           merge-multiple: true
 
       - name: Assemble the site
-        if: ${{ steps.newest.outputs.deploy == 'true' }}
+        if: ${{ steps.newest.outputs.deploy == 'true' && inputs.pages-path == '' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -1034,6 +1131,27 @@ jobs:
             cp -R "${RUNNER_TEMP}/extra/." site/
           fi
 
+      # pages-path: the site check assembled, from this run's check job (by ID, so a re-run of
+      # this job alone reuses it).
+      - name: Fetch the assembled site
+        if: ${{ steps.newest.outputs.deploy == 'true' && inputs.pages-path != '' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.check.outputs.pages-id }}
+          path: ${{ runner.temp }}/pages-artifact
+
+      - name: Unpack the assembled site
+        if: ${{ steps.newest.outputs.deploy == 'true' && inputs.pages-path != '' }}
+        shell: bash
+        env:
+          PAGES_PATH: ${{ inputs.pages-path }}
+        run: |
+          set -euo pipefail
+          mkdir site
+          tar -xf "${RUNNER_TEMP}/pages-artifact/artifact.tar" -C site
+          test -s site/index.html
+          test -s "site/${PAGES_PATH}/index.html"
+
       - name: Configure GitHub Pages
         if: ${{ steps.newest.outputs.deploy == 'true' }}
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
@@ -1046,6 +1164,8 @@ jobs:
           name: ${{ inputs.artifact-prefix }}-pages-${{ github.run_attempt }}
           path: site
           retention-days: 1
+          # .nojekyll and .well-known/ with pages-path; false, the default, without it.
+          include-hidden-files: ${{ inputs.pages-path != '' }}
 
       - name: Deploy
         id: deploy

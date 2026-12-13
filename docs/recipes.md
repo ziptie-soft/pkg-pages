@@ -276,6 +276,7 @@ yours. It can add files, a provenance badge say, first.
         with:
           name: pages-${{ github.run_attempt }}
           path: site
+          include-hidden-files: true # keeps .nojekyll, and a main site's .well-known/
       - id: deploy
         uses: actions/deploy-pages@<sha> # vX
         with:
@@ -284,6 +285,10 @@ yours. It can add files, a provenance badge say, first.
 
 If the extra files are plain artifacts of the run, `extra-artifact-ids` does the same without a
 job of your own.
+
+With `pages-path` and `main-site-artifact-id`, download `pages-artifact-id` instead of
+`site-artifact-id`: it already holds the main site with the repositories under `<pages-path>/`.
+Keep `include-hidden-files: true` on the upload, or the dotfiles of both parts are dropped.
 
 ## A site that also serves docs
 
@@ -294,7 +299,113 @@ repositories, upload them as an artifact in the build and pass its ID:
       extra-artifact-ids: ${{ needs.docs.outputs.artifact-id }}
 ```
 
-They are merged into the site root and may not overwrite a repository file.
+They are merged into the site root and may not overwrite a repository file. For a whole project
+site at the root, see the next recipe.
+
+## A project site that owns the root
+
+The project's own site (docs, a homepage) at `https://<owner>.github.io/<repo>/`, the
+repositories at `.../<repo>/packages/`. Pages serves one site per repository and every deploy
+replaces all of it, so the release run deploys both: `publish.yml` takes the main site's
+artifact, puts it at the root, and the repositories under `pages-path`.
+
+**Hard rule: nothing else may deploy Pages.** A separate docs deploy deletes the packages, and
+the next `history-from: site` release then fails because the site has no manifest. The main site
+goes live only with a release.
+
+### Converting an existing docs workflow
+
+Make `docs.yml` build only, callable, with no deploy job:
+
+```diff
+ on:
+   push:
+     branches: [main]
++  workflow_call:
++    outputs:
++      artifact-id:
++        value: ${{ jobs.build.outputs.artifact-id }}
+ jobs:
+   build:
+     runs-on: ubuntu-24.04
+     permissions:
+       contents: read
++    outputs:
++      artifact-id: ${{ steps.upload.outputs.artifact_id }}
+     steps:
+       - uses: actions/checkout@<sha> # vX
+       - run: mkdocs build --site-dir _site
+-      - uses: actions/upload-pages-artifact@<sha> # vX
++      - id: upload
++        uses: actions/upload-pages-artifact@<sha> # vX
+         with:
+           path: _site
++          name: main-site-${{ github.run_attempt }}   # a re-run can't reuse a name
++          retention-days: 7                           # at least publish.yml's retention-days
++          # include-hidden-files: true                # only if the site has dotfiles (.well-known/)
+-  deploy:
+-    needs: build
+-    permissions:
+-      pages: write
+-      id-token: write
+-    environment: github-pages
+-    runs-on: ubuntu-24.04
+-    steps:
+-      - uses: actions/deploy-pages@<sha> # vX
+```
+
+Then call it from the release workflow and pass its artifact ID on:
+
+```diff
+ jobs:
++  docs:
++    permissions:
++      contents: read
++    uses: ./.github/workflows/docs.yml
+   packages:
+-    needs: [meta, build]
++    needs: [meta, build, docs]
+     uses: ziptie-soft/pkg-pages/.github/workflows/publish.yml@<sha> # vX.Y.Z
+     with:
+       version: ${{ needs.meta.outputs.version }}
+       tag: ${{ github.ref_name }}
++      pages-path: packages
++      main-site-artifact-id: ${{ needs.docs.outputs.artifact-id }}
+```
+
+Make both changes in one pull request, and remove any other workflow that deploys Pages in it too.
+Pushes to `main` still build the docs, as a check, but deploy nothing; the site stays as last
+deployed until the next release. A project without a docs workflow puts the same `build` job in
+the release workflow.
+
+The main site may have nothing at `packages/` or under it, and its `index.html` must not be empty
+([actions.md](actions.md#assemble-site)). `pages-path` takes nested paths too, such as
+`downloads/linux`.
+
+### Callers with other pkg-pages settings
+
+- **`extra-artifact-ids`** is refused with `pages-path`. Move those files (a badge, docs) into the
+  main site's build and drop the input.
+- **A custom `base-url`**, such as `https://pkgs.example.com`: set
+  `base-url: https://pkgs.example.com/packages` with `pages-path: packages`. `base-url` must end in
+  `/<pages-path>`. The domain in Settings → Pages stays as it is.
+- **Users' sources** keep the old root URLs, and Pages has no redirects, so they break. Tell users
+  to fetch the new `.list` and `.repo` files ([upgrading.md](upgrading.md#moving-the-repositories-under-pages-path)).
+
+### The first release under a sub-path
+
+With `history-from: site`, earlier releases come from `<url>/pkg-pages.tsv`, which the new
+sub-path doesn't have yet. Nothing is fetched with `keep-releases: 0` or without earlier GitHub
+releases. Set these for that one release, then remove them:
+
+| Before the first sub-path release | Settings for that release |
+|---|---|
+| no earlier releases | none |
+| a root-mode pkg-pages site with `pkg-pages.tsv` (v1.3 or later) | `history-url: https://<owner>.github.io/<repo>`, the old root (with a custom domain, the old `base-url`); `history-from` stays `site` |
+| a site without `pkg-pages.tsv` (before v1.3), or earlier releases but no site | `history-from: releases`, plus `resign-history: true` only if earlier `.rpm` assets don't verify against the pin ([upgrading.md](upgrading.md#the-bootstrap-release)) |
+| earlier releases whose packages you don't want | `keep-releases: 0` |
+
+The same applies with `deploy: false`.
 
 ## A custom domain or another base URL
 

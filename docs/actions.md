@@ -450,9 +450,10 @@ exists in `sign` and `seal` only, and the job that parses the packages (`build`)
    `-keyring`, `-nix` and `-public-key`.
 2. **history**: `fetch-history` with `from: history-from`, `keep-releases`, `history-patterns` and
    `exclude-tag: tag`. `history-from: site` (the default) takes earlier releases from the live site
-   (`history-url`, else `base-url`, else this repository's Pages URL) and checks them against its
-   signed `pkg-pages.tsv`; `releases` takes the assets of the GitHub releases. It uploads
-   `<artifact-prefix>-history` (the files and their map), unless nothing was fetched.
+   (`history-url`, else `base-url`, else this repository's Pages URL with `/<pages-path>`) and
+   checks them against its signed `pkg-pages.tsv`; `releases` takes the assets of the GitHub
+   releases. It uploads `<artifact-prefix>-history` (the files and their map), unless nothing was
+   fetched.
 3. **sign** (in `signing-environment`): signs this release's `.rpm` files, and every earlier
    release's `.rpm` that the current subkey didn't sign, when its bytes are proven by the manifest
    or verify against the pin. An unproven one fails unless `resign-history` is true. It uploads
@@ -474,12 +475,14 @@ exists in `sign` and `seal` only, and the job that parses the packages (`build`)
    `pkg-pages.tsv`, and uploads `<artifact-prefix>-signatures`. It always runs: with no pin and no
    key it signs nothing, and a pin without a key (or a key without a pin) fails.
 7. **check**: puts the signatures on the site and runs `check-site` against the pin. It uploads
-   `<artifact-prefix>-site`.
+   `<artifact-prefix>-site`. With `pages-path` and `main-site-artifact-id` it also runs
+   `assemble-site` ([below](#a-main-site-at-the-root-pages-path)).
 8. **deploy** (in `pages-environment`), when `deploy` is true: skips a re-run of an older release
    (`skip-if-newer`, comparing `tag` with the newest published release, `sort -V`). Keep every
    release tag in one scheme: `sort -V` puts `v1.0` above `2.0`, so a tag of another scheme can
    stop every later deploy. Merges
-   `extra-artifact-ids` into the site root, refusing to overwrite a site file, and deploys.
+   `extra-artifact-ids` into the site root, refusing to overwrite a site file, and deploys. With
+   `pages-path` it deploys the assembled site instead.
 
 Artifacts move between the jobs by ID, so an artifact of the caller's with the same name can't
 replace them. An empty `signing-environment` runs `sign` and `seal` without an environment.
@@ -549,11 +552,51 @@ packages:
 - Attach the `.rpm` files from `signed-rpm-artifact-id` to your GitHub release, not the build's
   unsigned copies, so the release page and the DNF repository serve the same bytes.
 - Outputs: `signed`, `fingerprint`, `signed-rpm-artifact-id`, `deb-artifact-id`,
-  `keyring-artifact-id` (empty when unsigned or `keyring-package` is false), `site-artifact-id`
-  and `page-url`.
+  `keyring-artifact-id` (empty when unsigned or `keyring-package` is false), `site-artifact-id`,
+  `pages-artifact-id` (empty without `pages-path` and `main-site-artifact-id`) and `page-url`.
 - `deploy: false` only builds and uploads the site (`site-artifact-id`), for a caller that
   deploys later, after its own post-publish checks say.
 - Calling it twice in one run needs a different `artifact-prefix` for each call.
+
+### A main site at the root: `pages-path`
+
+`pages-path` (default empty) puts the repositories under `<pages-path>/` of the Pages site, such
+as `packages` or `downloads/linux`, and `main-site-artifact-id` puts the project's main site at the
+root. That ID is of an `actions/upload-pages-artifact` artifact of the calling run. The recipe is
+in [recipes.md](recipes.md#a-project-site-that-owns-the-root).
+
+- **URLs.** `build` and `history` get `pages-path`: the default `base-url` and history URL end in
+  `/<pages-path>`, and an explicit `base-url` must end in `/<pages-path>`. An explicit
+  `history-url` is used as given.
+- **Assembly.** `check` downloads the main site by ID and runs `assemble-site` on it and on the
+  checked site ([assemble-site](#assemble-site)). `deploy` deploys the result, with
+  `skip-if-newer`, its concurrency group, `pages-environment` and permissions unchanged.
+- **Ownership.** The repositories own `<pages-path>/`, the main site everything else. A main site
+  with anything at or under `<pages-path>`, or a file where one of its directories goes, fails the
+  run.
+- **Dotfiles.** The repositories keep `.nojekyll`. The main site keeps its dotfiles
+  (`.well-known/`) only if its artifact was uploaded with `include-hidden-files: true`.
+- **Artifacts.** `check` uploads `<artifact-prefix>-site-<attempt>` (`site-artifact-id`) and
+  `<artifact-prefix>-site-assembled-<attempt>` (`pages-artifact-id`), with `retention-days`.
+- **Re-runs.** "Re-run failed jobs" reuses an earlier attempt's artifacts by ID while they are
+  kept. "Re-run all jobs" is safe with `pages-path`: the plain artifacts keep their fixed names
+  and are replaced (`overwrite: true`), and every Pages artifact, which `upload-pages-artifact`
+  can't replace, has the attempt in its name. Name the main site's artifact with the attempt too,
+  and keep it at least `retention-days`. Without `pages-path`, the Pages artifact
+  `<artifact-prefix>-site` keeps its fixed name, as before.
+
+| `pages-path` | `deploy` | `main-site-artifact-id` | Result |
+|---|---|---|---|
+| empty | any | empty | as before; `pages-artifact-id` is empty |
+| empty | any | set | prepare fails |
+| set | `true` | empty | prepare fails: the deploy would replace the main site |
+| set | any | any, with `extra-artifact-ids` | prepare fails: put those files in the main site |
+| set | `true` | set | check assembles, deploy deploys the assembled site |
+| set | `false` | set | check assembles; deploy `pages-artifact-id` yourself |
+| set | `false` | empty | nothing is assembled; `site-artifact-id` has the sub-path URLs, for a caller that nests it |
+
+Every deploy replaces the whole Pages site. With `pages-path`, no other workflow may deploy Pages:
+a docs-only deploy deletes the repositories.
 
 ## Versioning
 

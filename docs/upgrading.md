@@ -53,6 +53,24 @@ with:
 Then remove both lines: the next release reads the site that this one published. A revoked signer
 needs the same bootstrap ([signing.md](signing.md#bootstrapping)).
 
+## Moving the repositories under `pages-path`
+
+`pages-path` is opt-in: callers that don't set it get the same site, URLs and artifacts as
+before. Moving an existing root-mode site under a sub-path
+([recipes.md](recipes.md#a-project-site-that-owns-the-root)) changes every repository URL, and
+Pages has no redirects. Users' existing sources keep the old root URLs and stop working at the
+first release that deploys the main site. Tell them to rerun the install commands of the new
+landing page, or to replace the source file:
+
+```sh
+sudo curl -fsSLo /etc/apt/sources.list.d/<name>.list https://<owner>.github.io/<repo>/packages/deb/<name>.list
+sudo curl -fsSLo /etc/yum.repos.d/<name>.repo https://<owner>.github.io/<repo>/packages/rpm/<name>.repo
+```
+
+The key doesn't change. The first release under the sub-path needs the history settings of
+[recipes.md](recipes.md#the-first-release-under-a-sub-path), usually `history-url` pointing at the
+old root.
+
 ## Composers
 
 `build-repo`'s new requirements and defaults are in [actions.md](actions.md#build-repo). A caller
