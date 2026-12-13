@@ -17,7 +17,7 @@
 #   --name NAME             base name of <name>.asc, deb/<name>.list, rpm/<name>.repo
 # Optional:
 #   --title TEXT            landing page title, .repo name and APT Description; one line (default "NAME package repositories")
-#   --description TEXT      one line for the landing page
+#   --description TEXT      one line for the landing page and its meta description
 #   --homepage URL          project link on the landing page
 #   --suite SUITE           APT suite and codename (default stable)
 #   --component COMPONENT   APT component (default main)
@@ -483,14 +483,18 @@ if [ -n "$tag" ]; then
 fi
 
 # --- The landing page ------------------------------------------------------------------------
-# Every caller-provided string is HTML-escaped. The install commands name the packages of VERSION.
+# Every caller-provided string is HTML-escaped (JSON-escaped in the JSON-LD). The install commands
+# name the packages of VERSION.
 esc() { printf '%s' "$1" | html_escape; }
+jstr() { printf '"%s"' "$(printf '%s' "$1" | json_escape)"; }
+# page_head TITLE [HEAD]: TITLE is HTML already; HEAD, more <head> lines, too.
 page_head() {
     printf '<!doctype html>\n<html lang="en">\n  <head>\n'
     printf '    <meta charset="utf-8">\n'
     printf '    <meta name="viewport" content="width=device-width, initial-scale=1">\n'
     printf '    <meta name="color-scheme" content="light dark">\n'
     printf '    <title>%s</title>\n' "$1"
+    [ -z "${2:-}" ] || printf '%s\n' "$2"
     cat <<'CSS'
     <style>
       :root {
@@ -649,8 +653,73 @@ if [ -z "$footer_version" ] && [ -f "$lib/../version.txt" ]; then
 fi
 h_footer_version=''
 [ -z "$footer_version" ] || h_footer_version="$(esc " $footer_version")"
+
+# Metadata for search and answer engines, built from the release alone (no dates). The canonical
+# URL and og:url only for an https base-url.
+and_list() { printf '%s\n' "$1" | awk '{ s = $1; for (i = 2; i <= NF; i++) s = s (i == NF ? " and " : ", ") $i; print s }'; }
+targets=''
+[ "$has_deb" = false ] || targets='on Debian and Ubuntu with APT'
+[ "$has_rpm" = false ] || targets="${targets:+$targets and }on Fedora and RHEL with DNF"
+signed_word=''
+[ "$signed" = false ] || signed_word='signed '
+summary="Install $(and_list "$names") $version $targets from ${signed_word}package repositories${nix_archives:+, or with a Nix flake}."
+meta_desc="$summary"
+[ -z "$description" ] || meta_desc="$(printf '%s' "$description" | tr '[:cntrl:]' ' ')"
+keywords="$(
+    {
+        printf '%s\n' "$name"
+        printf '%s\n' "$names" | tr ' ' '\n'
+        [ "$has_deb" = false ] || printf '%s\n' 'apt repository' deb Debian Ubuntu
+        [ "$has_rpm" = false ] || printf '%s\n' 'dnf repository' rpm dnf yum Fedora RHEL
+        [ -z "$nix_archives" ] || printf '%s\n' 'Nix flake'
+        [ "$signed" = false ] || printf '%s\n' signed
+        printf '%s\n' Linux
+    } | awk '!seen[$0]++ { s = s (n++ ? ", " : "") $0 } END { print s }'
+)"
+page_url=''
+case "$base_url" in https://*) page_url="$base_url/" ;; esac
+site_home=''
+case "$homepage" in https://*) site_home="$homepage" ;; esac
+h_meta_desc="$(esc "$meta_desc")"
+landing_head="    <meta name=\"description\" content=\"$h_meta_desc\">
+    <meta name=\"keywords\" content=\"$(esc "$keywords")\">"
+[ -z "$page_url" ] || landing_head="$landing_head
+    <link rel=\"canonical\" href=\"$(esc "$page_url")\">"
+landing_head="$landing_head
+    <meta property=\"og:type\" content=\"website\">
+    <meta property=\"og:title\" content=\"$h_title\">
+    <meta property=\"og:description\" content=\"$h_meta_desc\">"
+[ -z "$page_url" ] || landing_head="$landing_head
+    <meta property=\"og:url\" content=\"$(esc "$page_url")\">"
+# JSON-LD: the software, its version and where it is installed from. url is the project's own
+# page when there is one (installUrl is then this page), else this page.
+ld="\"@context\": \"https://schema.org\",
+      \"@type\": \"SoftwareApplication\",
+      \"name\": $(jstr "$name"),
+      \"description\": $(jstr "$meta_desc"),
+      \"softwareVersion\": $(jstr "$version"),
+      \"operatingSystem\": \"Linux\""
+if [ -n "$site_home" ]; then
+    ld="$ld,
+      \"url\": $(jstr "$site_home")"
+    [ -z "$page_url" ] || ld="$ld,
+      \"installUrl\": $(jstr "$page_url")"
+elif [ -n "$page_url" ]; then
+    ld="$ld,
+      \"url\": $(jstr "$page_url")"
+fi
+landing_head="$landing_head
+    <meta name=\"twitter:card\" content=\"summary\">
+    <script type=\"application/ld+json\">
+    {
+      $ld
+    }
+    </script>"
+# The install cards name the project, the systems and the packages in plain text, for readers
+# that only see the text.
+pkg_note="$(esc "$(and_list "$names")"), version $(esc "$version")"
 {
-    page_head "$h_title"
+    page_head "$h_title" "$landing_head"
     printf '    <header>\n      <div class="top"><h1>%s</h1><button type="button" id="theme" class="theme" aria-label="Change theme">◐ Auto</button></div>\n' "$h_title"
     [ -z "$description" ] || printf '      <p class="intro">%s</p>\n' "$(esc "$description")"
     printf '      <div class="badges"><span class="badge">v%s</span>' "$(esc "$version")"
@@ -671,12 +740,13 @@ h_footer_version=''
         printf '    <p>These repositories are unsigned.</p>\n'
     fi
     if [ "$has_rpm" = true ]; then
-        printf '    <section class="card">\n      <div class="card-head"><h2>DNF (Fedora, RHEL)</h2><button type="button" class="copy">Copy</button></div>\n'
+        printf '    <section class="card">\n      <div class="card-head"><h2>Install %s on Fedora and RHEL (DNF)</h2><button type="button" class="copy">Copy</button></div>\n' "$h_name"
         printf '      <div class="cmd"><pre>sudo curl -fsSLo /etc/yum.repos.d/%s.repo %s/rpm/%s.repo\nsudo dnf install %s</pre></div>\n' "$h_name" "$h_base" "$h_name" "$h_names"
+        printf '      <p class="note">RPM packages %s, for %s.</p>\n' "$pkg_note" "$(esc "$(and_list "$rpm_list")")"
         printf '    </section>\n'
     fi
     if [ "$has_deb" = true ]; then
-        printf '    <section class="card">\n      <div class="card-head"><h2>APT (Debian, Ubuntu)</h2><button type="button" class="copy">Copy</button></div>\n      <div class="cmd"><pre>'
+        printf '    <section class="card">\n      <div class="card-head"><h2>Install %s on Debian and Ubuntu (APT)</h2><button type="button" class="copy">Copy</button></div>\n      <div class="cmd"><pre>' "$h_name"
         if [ "$keyring_pkg" = true ]; then
             printf 'sudo curl -fsSLo /usr/share/keyrings/%s-keyring.asc %s/%s.asc\n' "$h_name" "$h_base" "$h_name"
         elif [ "$signed" = true ]; then
@@ -689,6 +759,7 @@ h_footer_version=''
         else
             printf 'sudo apt update\nsudo apt install %s</pre></div>\n' "$h_names"
         fi
+        printf '      <p class="note">Debian packages %s, for %s.</p>\n' "$pkg_note" "$(esc "$(and_list "$deb_list")")"
         printf '    </section>\n'
     fi
     if [ -n "$packslip_project" ]; then
@@ -702,7 +773,7 @@ h_footer_version=''
     if [ -n "$nix_archives" ]; then
         nix_systems="$(printf '%s\n' "$nix_archives" | sed 's/=.*//' | tr '\n' ' ')"
         nix_systems="${nix_systems% }"
-        printf '    <section class="card">\n      <div class="card-head"><h2>Nix</h2><button type="button" class="copy">Copy</button></div>\n'
+        printf '    <section class="card">\n      <div class="card-head"><h2>Install %s with Nix</h2><button type="button" class="copy">Copy</button></div>\n' "$h_name"
         printf '      <div class="cmd"><pre>nix profile install %s/nix/flake.tar.gz\nnix run %s/nix/flake.tar.gz</pre></div>\n' "$h_base" "$h_base"
         printf '      <p class="note">Prebuilt binaries for %s, pinned by SHA-256. The flake itself is not signed.</p>\n' "$(esc "$nix_systems")"
         printf '    </section>\n'
@@ -736,8 +807,10 @@ if [ "$listings" = true ]; then
     find "$out" -mindepth 1 -type d | LC_ALL=C sort | while IFS= read -r dir; do
         [ ! -e "$dir/index.html" ] || continue
         rel="$(esc "${dir#"$out"/}")"
+        # Search engines rank the landing page, not the listings, but still follow their links.
         {
-            page_head "Index of /$rel/"
+            page_head "Index of /$rel/" "    <meta name=\"robots\" content=\"noindex, follow\">
+    <meta name=\"description\" content=\"Index of /$rel/ in $h_title.\">"
             printf '    <header><div class="top"><h1>Index of /%s/</h1><button type="button" id="theme" class="theme" aria-label="Change theme">◐ Auto</button></div></header>\n' "$rel"
             printf '    <ul class="listing">\n      <li><a href="../">../</a></li>\n'
             {

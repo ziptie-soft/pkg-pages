@@ -23,7 +23,7 @@
 #   --name NAME             base name of <name>.asc, deb/<name>.list, rpm/<name>.repo
 # Optional:
 #   --title TEXT            landing page title, .repo name and APT Description; one line (default "NAME package repositories")
-#   --description TEXT      one line for the landing page
+#   --description TEXT      one line for the landing page and its meta description
 #   --homepage URL          project link on the landing page
 #   --suite SUITE           APT suite and codename (default stable)
 #   --component COMPONENT   APT component (default main)

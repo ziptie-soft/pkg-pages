@@ -128,6 +128,23 @@ html_escape() {
     sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' -e 's/"/\&quot;/g' -e "s/'/\&#39;/g"
 }
 
+# json_escape: stdin to stdout, the body of a JSON string (without the quotes). Control characters
+# become escapes, and < > & ' become \u escapes, so the result is also safe inside <script>.
+# Bytes from 0x80 up pass through unchanged, so UTF-8 stays UTF-8.
+json_escape() {
+    LC_ALL=C awk '
+        BEGIN {
+            for (i = 1; i < 32; i++) m[sprintf("%c", i)] = sprintf("\\u%04x", i)
+            m["\t"] = "\\t"; m["\r"] = "\\r"; m["\\"] = "\\\\"; m["\""] = "\\\""
+            m["<"] = "\\u003c"; m[">"] = "\\u003e"; m["&"] = "\\u0026"; m["\047"] = "\\u0027"
+        }
+        {
+            s = ""
+            for (i = 1; i <= length($0); i++) { c = substr($0, i, 1); s = s ((c in m) ? m[c] : c) }
+            printf "%s%s", (NR > 1 ? "\\n" : ""), s
+        }'
+}
+
 # make_tmpdir VAR: create a private temporary directory, store its path in VAR, and remove it when
 # the script exits (on success, on die and on a signal). Use this rather than a trap of your own:
 # a second `trap ... EXIT` would replace the first.

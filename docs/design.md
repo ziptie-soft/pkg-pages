@@ -36,7 +36,10 @@ signed APT and DNF repositories on GitHub Pages. It should:
 
 ```text
 <base-url>/
-  index.html               landing page: theme, install commands, fingerprint, latest version, footer
+  index.html               landing page: theme, install commands, fingerprint, latest version, footer;
+                           search metadata (description, keywords, Open Graph without og:image,
+                           so link previews show no picture; JSON-LD SoftwareApplication;
+                           canonical URL for an https base-url)
   <name>.asc               the public key (the committed pin, with revocations), when signed
   pkg-pages.tsv            every package file by SHA-256 and release tag, when a tag was given
   pkg-pages.tsv.asc        its detached signature, when signed
@@ -57,7 +60,7 @@ signed APT and DNF repositories on GitHub Pages. It should:
       repodata/repomd.xml, repomd.xml.asc, ...
   nix/                     optional hash-pinned flake for prebuilt release tarballs
     flake.tar.gz, flake.nix, flake.lock
-  every directory: index.html listing (Pages serves none)
+  every directory: index.html listing (Pages serves none), noindex, follow
 ```
 
 Unsigned sites use `[trusted=yes]` and `gpgcheck=0`/`repo_gpgcheck=0`, and they carry no `.asc`
@@ -158,7 +161,8 @@ Assets: the signing subkey, the caller's users' trust in the pin, the Pages depl
   ([releasing.md](releasing.md#the-self-pin)). So the commit a caller pins determines everything
   that runs.
 - **Untrusted inputs.** Inputs reach `run:` only through `env:`. Names, paths and URLs are
-  validated. The landing page HTML-escapes every caller string.
+  validated. The landing page HTML-escapes every caller string, and its JSON-LD JSON-escapes
+  them with `<`, `>`, `&` and `'` as `\u` escapes, so none can end the `<script>`.
 - **History is proven, not trusted.** By default earlier releases come from the live site, by the
   SHA-256 values of its signed `pkg-pages.tsv` ([D11](#decisions)), and a release's assets are
   never republished unchecked. `.rpm` files that the manifest proves are signed again by the

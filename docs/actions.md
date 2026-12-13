@@ -89,11 +89,16 @@ The numbered points below describe the result.
    without revoked or expired subkeys, which dnf imports through the `.repo`'s `gpgkey=`, because
    rpm 4.16 can't import a pin that holds a revoked subkey), the landing page (install commands
    for every package of `version`, and every caller string HTML-escaped), `.nojekyll`, directory
-   listings and, by default, a footer linking to pkg-pages and its version (`footer: false` opts
-   out; `footer-version` overrides the version, which defaults to the action's `version.txt`).
-   Then it merges `extra-site`, which may not overwrite a file of the site or contain symbolic
-   links. `packslip-project` adds commands for the caller-published release bundle;
-   `packslip-pin` adds its optional signer pin.
+   listings (`noindex, follow`) and, by default, a footer linking to pkg-pages and its version
+   (`footer: false` opts out; `footer-version` overrides the version, which defaults to the
+   action's `version.txt`). The landing page's head has a meta description (`description`, or a
+   sentence naming the packages, `version` and the systems), keywords, Open Graph tags and JSON-LD
+   (schema.org `SoftwareApplication`: `name`, `softwareVersion`, `operatingSystem`, `url`: an
+   `https://` `homepage`, else the page, and then `installUrl`: the page). The canonical URL,
+   `og:url` and the page's own URL appear only for an `https://` `base-url`, and nothing depends
+   on the date or the run. Then it merges `extra-site`, which may not overwrite a file of the site
+   or contain symbolic links. `packslip-project` adds commands for the caller-published release
+   bundle; `packslip-pin` adds its optional signer pin.
 9. Self-check: the required files exist, each required Debian architecture's `Packages` lists
    `version`, and, when signed, `InRelease`, `Release.gpg`, every `repomd.xml.asc`, every `.rpm`
    and `pkg-pages.tsv.asc` verify against the pin, and every `.rpm` and `repomd.xml.asc` also
