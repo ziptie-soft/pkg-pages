@@ -1,5 +1,19 @@
 # Changelog
 
+## [2.1.0](https://github.com/ziptie-soft/pkg-pages/compare/v2.0.0...v2.1.0) (2026-12-13)
+
+
+### Features
+
+* **build-site:** search engine metadata on the landing page and listings ([d749c20](https://github.com/ziptie-soft/pkg-pages/commit/d749c20d030bf6be829fd8c16ed02421cb85fc85))
+* pages-path and main-site-artifact-id in publish.yml ([c94bf0f](https://github.com/ziptie-soft/pkg-pages/commit/c94bf0fd7ba3e84cdd0f49465c578a2a5d3c48a5))
+* pages-path sub-path mode and the assemble-site action ([80584ae](https://github.com/ziptie-soft/pkg-pages/commit/80584ae08837a8985afe891bffa97a6ce6c08cc4))
+
+
+### Bug Fixes
+
+* **build-site:** name only each format's packages in the apt and dnf commands ([df9b5a2](https://github.com/ziptie-soft/pkg-pages/commit/df9b5a2c9d520ae326e5fc80c7ab3a353476c71a))
+
 ## [2.0.0](https://github.com/ziptie-soft/pkg-pages/compare/v1.2.0...v2.0.0) (2026-11-14)
 
 
