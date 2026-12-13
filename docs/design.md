@@ -310,6 +310,7 @@ bandwidth. Pages must deploy from GitHub Actions (`build_type: workflow`).
    sub-path mode (`<base-url>/packages/`) may come later.
 
 Settled since: the pool path follows Debian (`pool/main/libf/libfoo` for `lib*` packages); the
-landing page's install commands name every package of the release, not only `name`; and aarch64
-install tests are opt-in (`"arch": "aarch64"` in `install-tests` runs on `ubuntu-24.04-arm`,
-free for public repositories), because private callers pay for those runners.
+landing page's install commands name every package of the release in their own format (`apt`
+the `.deb` names, `dnf` the `.rpm` names), not only `name`; and aarch64 install tests are opt-in
+(`"arch": "aarch64"` in `install-tests` runs on `ubuntu-24.04-arm`, free for public
+repositories), because private callers pay for those runners.
