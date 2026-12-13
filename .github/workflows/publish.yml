@@ -463,7 +463,7 @@ jobs:
       - name: Build the keyring package
         id: keyring
         if: ${{ inputs.keyring-package && steps.pin.outputs.present == 'true' }}
-        uses: ziptie-soft/pkg-pages/build-keyring@80584ae08837a8985afe891bffa97a6ce6c08cc4 # v2.0.0 pkg-pages self-pin
+        uses: ziptie-soft/pkg-pages/build-keyring@d046d37b7432bc92dcf4a3f1a7ebafe258977593 # v2.1.0 pkg-pages self-pin
         with:
           public-key: ${{ inputs.public-key }}
           name: ${{ inputs.name }}
@@ -554,7 +554,7 @@ jobs:
 
       - name: Fetch earlier releases' packages
         id: fetch
-        uses: ziptie-soft/pkg-pages/fetch-history@80584ae08837a8985afe891bffa97a6ce6c08cc4 # v2.0.0 pkg-pages self-pin
+        uses: ziptie-soft/pkg-pages/fetch-history@d046d37b7432bc92dcf4a3f1a7ebafe258977593 # v2.1.0 pkg-pages self-pin
         with:
           dir: pkg-pages/history
           from: ${{ inputs.history-from }}
@@ -630,7 +630,7 @@ jobs:
 
       - name: Sign the .rpm files
         if: ${{ needs.prepare.outputs.has-rpm == 'true' || needs.history.outputs.has-history == 'true' }}
-        uses: ziptie-soft/pkg-pages/sign-rpm@80584ae08837a8985afe891bffa97a6ce6c08cc4 # v2.0.0 pkg-pages self-pin
+        uses: ziptie-soft/pkg-pages/sign-rpm@d046d37b7432bc92dcf4a3f1a7ebafe258977593 # v2.1.0 pkg-pages self-pin
         with:
           packages: ${{ needs.prepare.outputs.has-rpm == 'true' && 'pkg-pages/rpm/*.rpm' || '' }}
           history: ${{ needs.history.outputs.has-history == 'true' && 'pkg-pages/history' || '' }}
@@ -718,7 +718,7 @@ jobs:
           path: pkg-pages/test
 
       - name: Install and smoke-test
-        uses: ziptie-soft/pkg-pages/install-test@80584ae08837a8985afe891bffa97a6ce6c08cc4 # v2.0.0 pkg-pages self-pin
+        uses: ziptie-soft/pkg-pages/install-test@d046d37b7432bc92dcf4a3f1a7ebafe258977593 # v2.1.0 pkg-pages self-pin
         with:
           packages: pkg-pages/test/*.${{ env.KIND }}
           distro: ${{ matrix.distro }}
@@ -829,7 +829,7 @@ jobs:
 
       - name: Build the repositories
         id: build
-        uses: ziptie-soft/pkg-pages/build-site@80584ae08837a8985afe891bffa97a6ce6c08cc4 # v2.0.0 pkg-pages self-pin
+        uses: ziptie-soft/pkg-pages/build-site@d046d37b7432bc92dcf4a3f1a7ebafe258977593 # v2.1.0 pkg-pages self-pin
         with:
           packages: pkg-pages/packages
           history: ${{ needs.history.outputs.has-history == 'true' && 'pkg-pages/history' || '' }}
@@ -844,7 +844,7 @@ jobs:
           base-url: ${{ inputs.base-url }}
           pages-path: ${{ inputs.pages-path }}
           footer: ${{ inputs.footer }}
-          footer-version: 2.0.0 # pkg-pages self-pin
+          footer-version: 2.1.0 # pkg-pages self-pin
           packslip-project: ${{ inputs.packslip && format('github.com/{0}', github.repository) || '' }}
           packslip-pin: ${{ inputs.packslip-pin }}
           suite: ${{ inputs.suite }}
@@ -947,7 +947,7 @@ jobs:
 
       - name: Sign the metadata
         id: seal
-        uses: ziptie-soft/pkg-pages/seal-site@80584ae08837a8985afe891bffa97a6ce6c08cc4 # v2.0.0 pkg-pages self-pin
+        uses: ziptie-soft/pkg-pages/seal-site@d046d37b7432bc92dcf4a3f1a7ebafe258977593 # v2.1.0 pkg-pages self-pin
         with:
           site: pkg-pages/seal/site
           to-sign: pkg-pages/seal/to-sign.txt
@@ -1008,7 +1008,7 @@ jobs:
 
       - name: Check the repositories
         id: check
-        uses: ziptie-soft/pkg-pages/check-site@80584ae08837a8985afe891bffa97a6ce6c08cc4 # v2.0.0 pkg-pages self-pin
+        uses: ziptie-soft/pkg-pages/check-site@d046d37b7432bc92dcf4a3f1a7ebafe258977593 # v2.1.0 pkg-pages self-pin
         with:
           site: pkg-pages/site
           public-key: pkg-pages/public-key/repo.asc
@@ -1037,7 +1037,7 @@ jobs:
       - name: Assemble the Pages site
         id: assemble
         if: ${{ inputs.pages-path != '' && inputs.main-site-artifact-id != '' }}
-        uses: ziptie-soft/pkg-pages/assemble-site@80584ae08837a8985afe891bffa97a6ce6c08cc4 # v2.0.0 pkg-pages self-pin
+        uses: ziptie-soft/pkg-pages/assemble-site@d046d37b7432bc92dcf4a3f1a7ebafe258977593 # v2.1.0 pkg-pages self-pin
         with:
           site: pkg-pages/site
           main-site: pkg-pages/main-site
