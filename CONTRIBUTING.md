@@ -30,6 +30,7 @@ sign-rpm/ check-rpm/     composite actions; each action.yml only maps inputs to 
 fetch-history/             calls lib/action.sh
 build-keyring/ build-site/
 seal-site/ check-site/
+assemble-site/
 install-test/
 package-rust/
 .github/workflows/

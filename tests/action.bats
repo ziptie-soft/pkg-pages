@@ -759,6 +759,134 @@ public.to-sign" ]
     assert_status 1
 }
 
+# --- pages-path: the repositories under a sub-path of the Pages site ---------------------------
+
+@test "pages-path is appended to the default base-url of build-site and build-repo" {
+    export GITHUB_REPOSITORY=Owner/Repo INPUT_PAGES_PATH=packages
+    build_site
+    assert_status 0
+    [ "$(arg_after --base-url)" = https://owner.github.io/Repo/packages ]
+    export INPUT_PAGES_PATH=downloads/linux
+    build_site
+    assert_status 0
+    [ "$(arg_after --base-url)" = https://owner.github.io/Repo/downloads/linux ]
+    # A user or organisation site: the root, then the sub-path.
+    export GITHUB_REPOSITORY=Owner/OWNER.github.io INPUT_PAGES_PATH=packages
+    build_site
+    assert_status 0
+    [ "$(arg_after --base-url)" = https://owner.github.io/packages ]
+    rm -f "$TMP"/call.* "$TMP/calls"
+    export GITHUB_REPOSITORY=Owner/Repo
+    build_repo
+    assert_status 0
+    [ "$(carg 1 --base-url)" = https://owner.github.io/Repo/packages ]
+}
+
+@test "pages-path: an explicit base-url must end in /<pages-path>" {
+    export INPUT_PAGES_PATH=packages
+    for u in https://example.com/packages https://example.com/packages/ file:///srv/site/packages \
+        https://example.com/a/packages; do
+        export INPUT_BASE_URL="$u"
+        build_site
+        assert_status 0
+        [ "$(arg_after --base-url)" = "$u" ]
+    done
+    export INPUT_PAGES_PATH=downloads/linux INPUT_BASE_URL=https://example.com/downloads/linux
+    build_site
+    assert_status 0
+    for u in https://example.com/other https://example.com https://example.com/ https://packages \
+        https://example.com/packages// https://example.com//packages https://example.com/Packages \
+        https://example.com/xpackages https://example.com/packages/x; do
+        export INPUT_PAGES_PATH=packages INPUT_BASE_URL="$u"
+        rm -f "$TMP/docker.args"
+        build_site
+        assert_status 1
+        assert_output_contains "base-url must"
+        [ ! -e "$TMP/docker.args" ]
+    done
+    export INPUT_BASE_URL=https://example.com/linux INPUT_PAGES_PATH=downloads/linux
+    build_site
+    assert_status 1
+    rm -f "$TMP"/call.* "$TMP/calls"
+    export INPUT_PAGES_PATH=packages INPUT_BASE_URL=https://example.com/other
+    build_repo
+    assert_status 1
+    [ ! -e "$TMP/call.1.args" ]
+}
+
+@test "pages-path: an invalid value is refused before anything runs" {
+    for p in /p p/ a//b .p .. a/../b 'a b' $'packages\n' $'\npackages'; do
+        export INPUT_PAGES_PATH="$p"
+        rm -f "$TMP/docker.args" "$TMP"/call.* "$TMP/calls"
+        build_site
+        assert_status 1
+        assert_output_contains "pages-path must"
+        [ ! -e "$TMP/docker.args" ]
+        # With an explicit base-url too: the value is checked whether the default is used or not.
+        export INPUT_BASE_URL="https://example.com/$p"
+        build_site
+        assert_status 1
+        unset INPUT_BASE_URL
+        build_repo
+        assert_status 1
+        [ ! -e "$TMP/call.1.args" ]
+        fetch_args
+        assert_status 1
+        [ ! -e "$TMP/fetch.args" ]
+    done
+}
+
+# recorded DIR: every call the fake engine and the fake fetch-history.sh recorded, copied to DIR,
+# with run.sh's random temporary directory names made equal.
+recorded() {
+    mkdir "$1"
+    for f in "$TMP"/call.*.args "$TMP/fetch.args"; do
+        [ -e "$f" ] || continue
+        sed 's/pkg-pages\.[A-Za-z0-9]\{6\}/pkg-pages.X/g' "$f" > "$1/$(basename "$f")"
+    done
+}
+
+@test "pages-path empty (root mode): every stage gets the same command line as without the input" {
+    signed_inputs
+    for a in build-site build-repo fetch-history; do
+        unset INPUT_PAGES_PATH
+        rm -rf "$TMP/before" "$TMP"/call.* "$TMP/calls" site.work site.to-sign
+        case "$a" in
+            build-site) build_site ;;
+            build-repo) build_repo ;;
+            fetch-history) fetch_args ;;
+        esac
+        assert_status 0
+        recorded "$TMP/before"
+        [ -n "$(ls "$TMP/before")" ]
+        export INPUT_PAGES_PATH=''
+        rm -rf "$TMP/after" "$TMP"/call.* "$TMP/calls" "$TMP/fetch.args"
+        case "$a" in
+            build-site) build_site ;;
+            build-repo) build_repo ;;
+            fetch-history) fetch_args ;;
+        esac
+        assert_status 0
+        recorded "$TMP/after"
+        # The same calls, each with the same command line.
+        diff -r "$TMP/before" "$TMP/after"
+    done
+}
+
+@test "pages-path empty (root mode): the defaults and an explicit base-url are as before" {
+    export INPUT_PAGES_PATH=''
+    build_site
+    assert_status 0
+    [ "$(arg_after --base-url)" = https://skellla.github.io/Star_Forge ]
+    export INPUT_BASE_URL=https://pkgs.example.com
+    build_site
+    assert_status 0
+    [ "$(arg_after --base-url)" = https://pkgs.example.com ]
+    unset INPUT_PAGES_PATH INPUT_BASE_URL
+    fetch_args
+    [ "$(fetch_arg_after --url)" = https://skellla.github.io/Star_Forge ]
+}
+
 @test "seal-site: the key by name in a tmpfs home, the pin, only gpg, and the site marked as written" {
     mkdir site
     : > site.to-sign
@@ -1038,6 +1166,20 @@ v0.9.0' INPUT_MAP=hist.map
     assert_output_contains "base-url is empty"
 }
 
+@test "fetch-history with pages-path: an empty url gets the sub-path, an explicit url is used as given" {
+    export INPUT_PAGES_PATH=packages
+    fetch_args
+    assert_status 0
+    [ "$(fetch_arg_after --url)" = https://skellla.github.io/Star_Forge/packages ]
+    export INPUT_URL=https://skellla.github.io/Star_Forge
+    fetch_args
+    assert_status 0
+    [ "$(fetch_arg_after --url)" = https://skellla.github.io/Star_Forge ]
+    export INPUT_URL=file:///srv/site
+    fetch_args
+    [ "$(fetch_arg_after --url)" = file:///srv/site ]
+}
+
 @test "fetch-history rejects a bad source and paths that leave the checkout" {
     export INPUT_FROM=ftp
     fetch_args; assert_status 1; assert_output_contains "from must be"
@@ -1050,6 +1192,91 @@ v0.9.0' INPUT_MAP=hist.map
     fetch_args; assert_status 1
     export INPUT_FROM=site INPUT_DIR=hist INPUT_PUBLIC_KEY=/etc/pin.asc
     fetch_args; assert_status 1
+}
+
+# assemble_args: run `action.sh assemble-site` against a copy of lib/ whose site-assemble.sh only
+# records its arguments, one per line, in assemble.args.
+assemble_args() {
+    rm -rf "${TMP:?}/lib" "$TMP/assemble.args"
+    cp -R "$LIB" "$TMP/lib"
+    printf '#!/bin/sh\nprintf "%%s\\n" "$@" > "$FAKE_LOG/assemble.args"\n' > "$TMP/lib/site-assemble.sh"
+    export INPUT_SITE="${INPUT_SITE-site}" INPUT_MAIN_SITE="${INPUT_MAIN_SITE-main}" \
+        INPUT_PAGES_PATH="${INPUT_PAGES_PATH-packages}"
+    run "$TMP/lib/action.sh" assemble-site
+}
+
+@test "assemble-site: out defaults to pages, and the inputs reach site-assemble.sh on the runner" {
+    assemble_args
+    assert_status 0
+    [ "$(cat "$TMP/assemble.args")" = "--site
+site
+--main-site
+main
+--pages-path
+packages
+--out
+pages" ]
+    [ ! -e "$TMP/docker.args" ]
+    # The upload step takes out and upload from these outputs.
+    [ "$(output_value out)" = pages ]
+    [ "$(output_value upload)" = true ]
+    export INPUT_OUT=pkg-pages/pages INPUT_PAGES_PATH=downloads/linux INPUT_UPLOAD=false
+    assemble_args
+    assert_status 0
+    grep -qx pkg-pages/pages "$TMP/assemble.args"
+    grep -qx downloads/linux "$TMP/assemble.args"
+    [ "$(output_value out)" = pkg-pages/pages ]
+    [ "$(output_value upload)" = false ]
+    # Empty is the default, for out and for upload alike: the upload uses what was assembled.
+    export INPUT_OUT='' INPUT_UPLOAD=''
+    assemble_args
+    assert_status 0
+    grep -qx pages "$TMP/assemble.args"
+    [ "$(output_value out)" = pages ]
+    [ "$(output_value upload)" = true ]
+    # A path that starts with - is a path.
+    export INPUT_SITE=-site INPUT_OUT=-out
+    assemble_args
+    assert_status 0
+    [ "$(output_value out)" = -out ]
+}
+
+@test "assemble-site uploads the directory the run step assembled, as it resolved it" {
+    f="$ROOT/assemble-site/action.yml"
+    grep -qF "if: \${{ steps.run.outputs.upload == 'true' }}" "$f"
+    grep -qF 'path: ${{ steps.run.outputs.out }}' "$f"
+    refute grep -qF 'inputs.out }}' <(grep -v 'INPUT_OUT:' "$f")
+    refute grep -qF 'inputs.upload }}' <(grep -v 'INPUT_UPLOAD:' "$f")
+}
+
+@test "assemble-site needs a valid pages-path and checkout-relative paths" {
+    for p in '' /p p/ .. $'packages\n'; do
+        export INPUT_PAGES_PATH="$p"
+        assemble_args
+        assert_status 1
+        [ ! -e "$TMP/assemble.args" ]
+    done
+    export INPUT_PAGES_PATH=packages
+    # A trailing newline is refused, not trimmed: the upload step would see the raw value.
+    for v in INPUT_SITE INPUT_MAIN_SITE INPUT_OUT; do
+        for bad in ../x /etc/x $'pages\n' $'pages\n\n'; do
+            export "$v=$bad"
+            assemble_args
+            assert_status 1
+            [ ! -e "$TMP/assemble.args" ]
+        done
+        unset "$v"
+    done
+    export INPUT_SITE=''
+    assemble_args
+    assert_status 1
+    unset INPUT_SITE
+    for u in maybe $'true\n'; do
+        export INPUT_UPLOAD="$u"
+        assemble_args
+        assert_status 1
+        [ ! -e "$TMP/assemble.args" ]
+    done
 }
 
 @test "install-test: the distro image, the network, and the smoke command by environment, not argv" {
@@ -1105,7 +1332,7 @@ inputs() {
     grep -qF 'REPO_SIGNING_KEY: ${{ inputs.signing-key }}' "$ROOT/sign-rpm/action.yml"
     grep -qF 'REPO_SIGNING_KEY: ${{ inputs.signing-key }}' "$ROOT/seal-site/action.yml"
     # Only the two actions that sign take the key.
-    for d in build-keyring build-site check-site check-rpm fetch-history install-test package-rust; do
+    for d in build-keyring build-site check-site check-rpm fetch-history assemble-site install-test package-rust; do
         refute grep -q 'signing-key' "$ROOT/$d/action.yml"
     done
     grep -qF 'GH_TOKEN: ${{ inputs.token }}' "$ROOT/fetch-history/action.yml"
@@ -1113,7 +1340,7 @@ inputs() {
 
 @test "every action.yml calls lib/action.sh with its own name" {
     grep -qF '"$GITHUB_ACTION_PATH/lib/action.sh" build-repo' "$ROOT/action.yml"
-    for d in build-keyring build-site seal-site check-site sign-rpm check-rpm fetch-history install-test package-rust; do
+    for d in build-keyring build-site seal-site check-site sign-rpm check-rpm fetch-history assemble-site install-test package-rust; do
         grep -qF "\"\$GITHUB_ACTION_PATH/../lib/action.sh\" $d" "$ROOT/$d/action.yml"
     done
 }

@@ -116,6 +116,18 @@ check_relpath() {
     esac
 }
 
+# check_pages_path LABEL VALUE: a sub-path of a Pages site, such as packages or downloads/linux:
+# segments of [A-Za-z0-9][A-Za-z0-9._-]* joined by single slashes, with no leading or trailing
+# slash, on one line. Pass the raw value: $(...) would have trimmed a trailing newline.
+check_pages_path() {
+    case "$2" in
+        *"
+"*) die "$1 must be a single line" ;;
+    esac
+    printf '%s' "$2" | LC_ALL=C grep -Exq '[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*' ||
+        die "$1 must be segments of [A-Za-z0-9][A-Za-z0-9._-]* joined by /, such as packages, not '$2'"
+}
+
 # check_word LABEL VALUE: an APT suite, component or architecture token.
 check_word() {
     case "$2" in

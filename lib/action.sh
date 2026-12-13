@@ -4,7 +4,7 @@
 # files makes it testable with bats and keeps `${{ inputs.* }}` out of every `run:` block.
 #
 # Usage:  action.sh build-repo | build-keyring | build-site | seal-site | check-site | sign-rpm |
-#                  check-rpm | fetch-history | install-test | package-rust
+#                  check-rpm | fetch-history | assemble-site | install-test | package-rust
 #
 # Inputs arrive as environment variables set by the step's `env:`, one per input, named
 # INPUT_<NAME> with dashes as underscores (INPUT_PUBLIC_KEY for public-key). The secret is
@@ -86,18 +86,29 @@ default_name() {
     printf '%s\n' "${_repo#*/}" | tr '[:upper:]' '[:lower:]' | tr _ -
 }
 
+# pages_path_input: the pages-path input, checked; empty means the site is the Pages root. The
+# raw value is checked before any $(...) sees it, since that would trim a trailing newline.
+pages_path_input() {
+    _pp="${INPUT_PAGES_PATH:-}"
+    [ -z "$_pp" ] || check_pages_path pages-path "$_pp"
+    printf '%s\n' "$_pp"
+}
+
 # default_base_url: https://<owner>.github.io/<repo> from the repository, lowercased as GitHub
-# serves it; a user or organisation site (<owner>.github.io) is served at the root.
+# serves it; a user or organisation site (<owner>.github.io) is served at the root. A pages-path
+# is appended.
 default_base_url() {
+    _pp="$(pages_path_input)"
     _repo="${GITHUB_REPOSITORY:-}"
     [ -n "$_repo" ] || die "base-url is empty and GITHUB_REPOSITORY is not set"
     _owner="$(printf '%s' "${_repo%%/*}" | tr '[:upper:]' '[:lower:]')"
     _rname="${_repo#*/}"
     if [ "$(printf '%s' "$_rname" | tr '[:upper:]' '[:lower:]')" = "$_owner.github.io" ]; then
-        printf 'https://%s.github.io\n' "$_owner"
+        _u="https://$_owner.github.io"
     else
-        printf 'https://%s.github.io/%s\n' "$_owner" "$_rname"
+        _u="https://$_owner.github.io/$_rname"
     fi
+    printf '%s\n' "$_u${_pp:+/$_pp}"
 }
 
 # name_input: the name input, or default_name.
@@ -107,10 +118,25 @@ name_input() {
     printf '%s\n' "$_n"
 }
 
-# base_url_input: the base-url input, or default_base_url.
+# base_url_input: the base-url input, or default_base_url. With a pages-path, an explicit URL's
+# path (one trailing / removed) must be /<pages-path> or end in it, and hold no //.
 base_url_input() {
+    _bpp="$(pages_path_input)"
     _u="$(input BASE_URL)"
-    [ -n "$_u" ] || _u="$(default_base_url)"
+    if [ -z "$_u" ]; then
+        _u="$(default_base_url)"
+    elif [ -n "$_bpp" ]; then
+        _rest="${_u#*://}"
+        case "$_rest" in
+            */*) _path="/${_rest#*/}" ;;
+            *) _path='' ;;
+        esac
+        case "$_path" in *//*) die "base-url must not hold // in its path: '$_u'" ;; esac
+        case "${_path%/}" in
+            */"$_bpp") ;;
+            *) die "base-url must end in /$_bpp (pages-path), not '$_u'" ;;
+        esac
+    fi
     printf '%s\n' "$_u"
 }
 
@@ -471,7 +497,9 @@ fetch_history() {
     check_relpath map "$map"
     # Newlines or spaces between the tags; the script reads words.
     tags="$(printf '%s' "$(input TAGS)" | tr '\n' ' ')"
-    # The site's address and name default as build-repo's do, so the same repository finds its own site.
+    pages_path_input > /dev/null # fails on a bad pages-path, whatever the source
+    # The site's address and name default as build-repo's do, so the same repository finds its own
+    # site (under pages-path); an explicit url is used as given.
     set -- --from "$from"
     if [ "$from" = site ]; then
         url="$(input URL)"
@@ -487,6 +515,28 @@ fetch_history() {
         --include-prereleases "$(input_or INCLUDE_PRERELEASES false)" \
         --repository "$(input_or REPOSITORY "${GITHUB_REPOSITORY:-}")" \
         --tags "$tags" --map "$map" "$@"
+}
+
+# assemble_site: lib/site-assemble.sh, on the runner (it needs GNU tar and GNU find). Holds no key.
+# The inputs are read raw and checked before any $(...) could trim them, and the upload step takes
+# out and upload from this step's outputs, so it uploads exactly what was assembled.
+assemble_site() {
+    site="${INPUT_SITE:-}"
+    check_relpath site "$site"
+    main="${INPUT_MAIN_SITE:-}"
+    check_relpath main-site "$main"
+    out="${INPUT_OUT:-}"
+    out="${out:-pages}"
+    check_relpath out "$out"
+    upload="${INPUT_UPLOAD:-}"
+    upload="${upload:-true}"
+    check_bool upload "$upload"
+    pp="${INPUT_PAGES_PATH:-}"
+    [ -n "$pp" ] || die "pages-path is empty: say where the repositories go, such as packages"
+    check_pages_path pages-path "$pp"
+    "$lib/site-assemble.sh" --site "$site" --main-site "$main" --pages-path "$pp" --out "$out"
+    set_output out "$out"
+    set_output upload "$upload"
 }
 
 install_test() {
@@ -512,7 +562,7 @@ package_rust() {
         --cargo-generate-rpm-version "$(input_or CARGO_GENERATE_RPM_VERSION 0.21.1)"
 }
 
-[ "$#" -eq 1 ] || die "usage: $0 build-repo | build-keyring | build-site | seal-site | check-site | sign-rpm | check-rpm | fetch-history | install-test | package-rust"
+[ "$#" -eq 1 ] || die "usage: $0 build-repo | build-keyring | build-site | seal-site | check-site | sign-rpm | check-rpm | fetch-history | assemble-site | install-test | package-rust"
 case "$1" in
     build-repo) build_repo ;;
     build-keyring) build_keyring ;;
@@ -522,6 +572,7 @@ case "$1" in
     sign-rpm) sign_rpm ;;
     check-rpm) check_rpm ;;
     fetch-history) fetch_history ;;
+    assemble-site) assemble_site ;;
     install-test) install_test ;;
     package-rust) package_rust ;;
     *) die "unknown action '$1'" ;;

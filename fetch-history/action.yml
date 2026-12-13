@@ -21,7 +21,14 @@ inputs:
   url:
     description: >-
       With from site, where the live site is served (https://, or file:/// for tests). Defaults to
-      build-repo's base-url default, https://<owner, lowercased>.github.io/<repo>.
+      build-repo's base-url default, https://<owner, lowercased>.github.io/<repo>, plus
+      /<pages-path>.
+    required: false
+    default: ''
+  pages-path:
+    description: >-
+      With from site, the sub-path the site is served under, as build-repo's pages-path. It is
+      appended to the default url; an explicit url is used as given.
     required: false
     default: ''
   public-key:
@@ -93,6 +100,7 @@ runs:
         INPUT_DIR: ${{ inputs.dir }}
         INPUT_FROM: ${{ inputs.from }}
         INPUT_URL: ${{ inputs.url }}
+        INPUT_PAGES_PATH: ${{ inputs.pages-path }}
         INPUT_PUBLIC_KEY: ${{ inputs.public-key }}
         INPUT_NAME: ${{ inputs.name }}
         INPUT_TAGS: ${{ inputs.tags }}

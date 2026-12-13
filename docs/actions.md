@@ -57,7 +57,11 @@ The numbered points below describe the result.
    `https://<owner, lowercased>.github.io/<repo>`, or `https://<owner>.github.io` for a
    `<owner>.github.io` repository. `homepage` is the repository URL. `packslip-project` and
    `packslip-pin` default to empty; a non-empty project adds the CLI-only packslip and mise card,
-   and a pin is allowed only with a project.
+   and a pin is allowed only with a project. `pages-path` (default empty, the Pages root) serves
+   the repositories under a sub-path, such as `packages`, when another site owns the root
+   ([`assemble-site`](#assemble-site)). It is segments of `[A-Za-z0-9][A-Za-z0-9._-]*` joined by
+   `/`, and is appended to the default `base-url`. An explicit `base-url` must then end in
+   `/<pages-path>` (one trailing `/` allowed, no `//`).
 2. Every file under `packages` and under `history`, recursively, must be a `.deb` or a binary
    `.rpm`. Symbolic links and
    other files that aren't regular files are errors too. Name, version and architecture come from
@@ -247,6 +251,59 @@ outputs `artifact-id`. It fails on the first problem it finds; nothing is upload
 In a real workflow `seal-site` runs in a job with the key and the others in jobs without one; the
 site passes between them as an artifact.
 
+## assemble-site
+
+`uses: ziptie-soft/pkg-pages/assemble-site@<sha>` (`lib/site-assemble.sh`; runs on the runner and
+needs GNU tar and GNU find, as `ubuntu-24.04` has).
+
+It makes one Pages site from a project's main site and the repositories: the main site at the
+root, `site` under `<pages-path>/`. Build `site` with the same `pages-path`, so that its URLs point
+there. It needs no secret.
+
+`main-site` is the directory `actions/download-artifact` put the main site's Pages artifact in. It
+must hold exactly one entry, the regular file `artifact.tar`: an uncompressed tar (ustar or GNU
+format, as `upload-pages-artifact` makes it) of at most 1 GiB. `out`, `site` and `main-site` may
+not be the same directory or contain one another, and `out` must not exist.
+
+1. `out` is created, and `artifact.tar` is extracted into it with GNU tar (`-k`,
+   `--no-same-owner`, `--no-same-permissions`, never `-P`), from standard input so that it can't
+   decompress, and with `TAR_OPTIONS` unset. Any tar error is a refusal: a member with `..`, a
+   member through a symbolic link, a duplicate member. A leading `/` is stripped, so such a member
+   lands inside `out`.
+2. The extracted tree is checked, not the archive's names. It may hold only directories and
+   regular files with one link: no symbolic or hard links, devices, FIFOs or sockets. Each must be
+   readable by its owner (a directory also searchable; a read-only one is fine). It may hold at
+   most 100,000 entries and 1 GiB, counted by apparent size, so a sparse file counts in full.
+3. The main site may have nothing at `<pages-path>` or under it. Creating `<pages-path>`'s
+   directories must succeed: a file where one goes fails, and so does a read-only directory on the
+   way, for a runner user that isn't root.
+4. The main site's `index.html` must be a non-empty file.
+5. `site` must pass the same type, mode and count checks. It is copied to `<out>/<pages-path>/`,
+   dotfiles included, and its `index.html` must be non-empty. The whole of `out` must still be
+   within 1 GiB.
+
+If the assembly fails after it created `out`, `out` is removed; an `out` that existed before is
+never touched. Nothing is uploaded after a failure. With `upload: 'true'` (the default), it then
+runs `actions/upload-pages-artifact` on the `out` it assembled, with `include-hidden-files:
+'true'`, so `.nojekyll` and `.well-known/` are kept, and outputs `artifact-id`. An empty `out` or
+`upload` means the default, for the assembly and the upload alike. An artifact name can't be
+reused within a run: add `${{ github.run_attempt }}` to `artifact-name` if a re-run may upload
+again.
+
+```yaml
+- uses: actions/download-artifact@<sha> # vX
+  with:
+    artifact-ids: ${{ needs.docs.outputs.artifact-id }}
+    path: main-site
+- uses: ziptie-soft/pkg-pages/assemble-site@<sha> # vX.Y.Z
+  id: assemble
+  with:
+    site: site
+    main-site: main-site
+    pages-path: packages
+    artifact-name: pages-${{ github.run_attempt }}
+```
+
 ## sign-rpm
 
 `uses: ziptie-soft/pkg-pages/sign-rpm@<sha>` (`lib/linux-signing.sh sign-rpm`; Fedora image).
@@ -328,7 +385,8 @@ whoever can publish or edit a release can add packages to the signed site
 **`from: site`** (the default) takes the files from the live site, and needs `curl`, `gpgv`, `gpg`
 and `sha256sum` on the runner (and `gh`, unless `tags` is set).
 
-1. `url` defaults to `build-repo`'s `base-url` default; `name` to the repository name; and
+1. `url` defaults to `build-repo`'s `base-url` default, `pages-path` included (an explicit `url`
+   is used as given); `name` to the repository name; and
    `public-key` to `build-repo`'s, `packaging/signing/repo.asc`: pass the same pin you build with,
    or set `from: releases`.
 2. It downloads `<url>/pkg-pages.tsv` and its `.asc`. With a pin that exists, the manifest must

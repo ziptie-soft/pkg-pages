@@ -58,8 +58,15 @@ inputs:
   base-url:
     description: >-
       Where the site is served (https:// or file:///). Defaults to
-      https://<owner, lowercased>.github.io/<repo>. Letters, digits and . _ ~ : / % + @ = , - only:
-      the install commands use it unquoted.
+      https://<owner, lowercased>.github.io/<repo>, plus /<pages-path>. Letters, digits and
+      . _ ~ : / % + @ = , - only: the install commands use it unquoted.
+    required: false
+    default: ''
+  pages-path:
+    description: >-
+      Sub-path of the Pages site the repositories are served under, such as packages or
+      downloads/linux, when another site owns the root. Empty (the default): the Pages root. It is
+      appended to the default base-url; an explicit base-url must end in /<pages-path>.
     required: false
     default: ''
   suite:
@@ -208,6 +215,7 @@ runs:
         INPUT_DESCRIPTION: ${{ inputs.description }}
         INPUT_HOMEPAGE: ${{ inputs.homepage }}
         INPUT_BASE_URL: ${{ inputs.base-url }}
+        INPUT_PAGES_PATH: ${{ inputs.pages-path }}
         INPUT_SUITE: ${{ inputs.suite }}
         INPUT_COMPONENT: ${{ inputs.component }}
         INPUT_DEB_ARCHITECTURES: ${{ inputs.deb-architectures }}

@@ -645,6 +645,96 @@ jobs:
             '
           done
 
+  # assemble-site as publish.yml runs it: a repositories site built with pages-path, the main site
+  # uploaded with upload-pages-artifact and downloaded by ID, the assembled site uploaded, then
+  # downloaded by ID and checked. Unsigned: the job holds no key.
+  assemble:
+    name: assemble-site end to end
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read # checkout
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Make a test package and a main site
+        run: |
+          set -euo pipefail
+          tests/fixtures.sh deb dist pptest 1.0.0-1 amd64
+          mkdir -p main-src/docs main-src/.well-known
+          echo '<h1>main site</h1>' > main-src/index.html
+          echo docs > main-src/docs/a.html
+          echo x > main-src/.well-known/x
+
+      - name: build-site (pages-path packages)
+        uses: ./build-site
+        with:
+          packages: dist
+          tag: v1.0.0
+          version: 1.0.0
+          name: pptest
+          pages-path: packages
+          out: site
+
+      - name: check-site
+        uses: ./check-site
+        with:
+          site: site
+          name: pptest
+          version: 1.0.0
+          upload: 'false'
+
+      - name: Upload the main site
+        id: main
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: main-src
+          name: ci-main-site-${{ github.run_attempt }}
+          include-hidden-files: 'true'
+          retention-days: 1
+
+      - name: Download the main site
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ steps.main.outputs.artifact_id }}
+          path: main-site
+
+      - name: assemble-site
+        id: assemble
+        uses: ./assemble-site
+        with:
+          site: site
+          main-site: main-site
+          pages-path: packages
+          artifact-name: ci-assembled-${{ github.run_attempt }}
+
+      - name: Download the assembled site
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ steps.assemble.outputs.artifact-id }}
+          path: ${{ runner.temp }}/assembled
+
+      - name: Check the assembled site
+        env:
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          mkdir checked
+          tar -xf "${RUNNER_TEMP}/assembled/artifact.tar" -C checked
+          cmp checked/index.html main-src/index.html
+          cmp checked/docs/a.html main-src/docs/a.html
+          test -s checked/.well-known/x
+          test -e checked/packages/.nojekyll
+          test -s checked/packages/index.html
+          test -s checked/packages/pkg-pages.tsv
+          test ! -e checked/packages/docs
+          # The default base-url holds the sub-path.
+          owner="${REPO%%/*}"
+          url="https://${owner,,}.github.io/${REPO#*/}/packages/deb"
+          grep -qF " ${url} stable main" checked/packages/deb/pptest.list
+
   # package-rust on both architectures, then installing what it built.
   package-rust:
     name: package-rust (${{ matrix.runner }})

@@ -17,6 +17,7 @@ unchanged on a developer's machine and in the `images.env` containers, which is 
 | `nix-flake.sh` | Builds an optional deterministic flake tarball for prebuilt archives, pinned by SHA-256 |
 | `linux-signing.sh` | `import`, `sign-rpm`, `sign-history` (earlier releases follow the current subkey) and `check-rpm` against the committed public key |
 | `build-keyring.sh` | Builds the `<name>-keyring` `.deb` that carries the pin, with a version taken from the pin's newest signature |
+| `site-assemble.sh` | Puts a project's main site (a Pages artifact) at the root and the repositories site under a sub-path, after checking the extracted tree |
 | `fetch-history.sh` | Downloads earlier releases' packages, with `gh` or from the live site, checked against its signed manifest; writes the history map |
 | `install-test.sh` | Installs packages in a clean distribution container and runs a smoke command |
 | `package-rust.sh` | Builds a crate's `.deb` and `.rpm` with cargo-deb and cargo-generate-rpm |
@@ -33,5 +34,5 @@ Sourced by the scripts above, never run:
 action.yml ─► action.sh ─► run.sh ─┬─ host:   COMMAND
                                    └─ docker: docker run IMAGE in-container.sh COMMAND
 COMMAND: pages-repo.sh | linux-signing.sh | install-test.sh
-         (fetch-history.sh and package-rust.sh always run on the runner)
+         (fetch-history.sh, site-assemble.sh and package-rust.sh always run on the runner)
 ```

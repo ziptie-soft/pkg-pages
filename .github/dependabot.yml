@@ -12,6 +12,7 @@ updates:
       - '/install-test'
       - '/package-rust'
       - '/check-site'
+      - '/assemble-site'
     schedule:
       interval: 'weekly'
     cooldown:

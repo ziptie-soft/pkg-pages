@@ -10,6 +10,7 @@
 | `pages-repo.bats` | the site layout, metadata handling, signing, the landing page, `extra-site`, installing from the site with apt and dnf, tampering |
 | `nix-flake.bats` | archive validation, lock sanity, SHA-256 pins, and deterministic flake tarballs |
 | `build-keyring.bats` | the keyring `.deb`: version from the pin, reproducible build, the pin inside, the standby-subkey notice |
+| `assemble-site.bats` | the assembled site against its sources, and every archive and tree it refuses: links, devices, FIFOs, `..`, duplicates, mode 000, compressed archives, `TAR_OPTIONS`, the size and count limits, `pages-path` ownership |
 | `fetch-history.bats` | release selection and downloads against a fake `gh`; site mode against a fake `curl` and the real one, the signed manifest, and the history map |
 | `install-test.bats` | installs and smoke commands, signature checks before an `.rpm` install |
 | `package-rust.bats` | building the fixture crate with cargo-deb and cargo-generate-rpm |

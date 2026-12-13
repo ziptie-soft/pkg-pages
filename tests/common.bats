@@ -71,6 +71,20 @@ https://b"
     done
 }
 
+@test "check_pages_path accepts sub-paths of a Pages site" {
+    for p in packages downloads/linux a.b_c-d/X0 9 a..b; do
+        run sh -c ". '$LIB/common.sh'; check_pages_path pages-path \"\$1\"" sh "$p"
+        assert_status 0
+    done
+}
+
+@test "check_pages_path refuses empty, absolute, dotted and multi-line values" {
+    for p in '' /p p/ a//b .p .. a/../b a/./b a/.b -p 'a b' 'a\b' 'a*' $'packages\n' $'\npackages' $'a\nb'; do
+        run sh -c ". '$LIB/common.sh'; check_pages_path pages-path \"\$1\"" sh "$p"
+        assert_status 1
+    done
+}
+
 @test "check_bool accepts only the strings true and false" {
     run sh_lib "check_bool b true"; assert_status 0
     run sh_lib "check_bool b false"; assert_status 0
