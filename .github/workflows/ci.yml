@@ -51,7 +51,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install linters and bats (versions from mise.toml)
-        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           install_args: bats jactionlint shellcheck rumdl
           cache: false
@@ -688,7 +688,7 @@ jobs:
 
       - name: Upload the main site
         id: main
-        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: main-src
           name: ci-main-site-${{ github.run_attempt }}
